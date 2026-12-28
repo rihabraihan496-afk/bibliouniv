@@ -1,35 +1,64 @@
 <?php
-$pdo = new PDO("mysql:host=localhost;dbname=bibliouniv;charset=utf8mb4", "root", "");
-$livres = $pdo->query("SELECT l.titre, l.auteur, l.couverture, l.nb_disponibles, c.nom AS categorie
-    FROM livres l JOIN categories c ON l.categorie_id = c.id")->fetchAll();
+require_once __DIR__ . '/includes/db.php';
+$cats = $pdo->query('SELECT id, nom FROM categories ORDER BY nom')->fetchAll();
+require __DIR__ . '/includes/header.php';
 ?>
-<!DOCTYPE html>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="assets/css/style.css">
-<nav>
-  <a href="index.php">Accueil</a>
-  <a href="catalogue.php">Catalogue</a>
-  <a href="contact.php">Contact</a>
-  <a href="auth/login.php">Connexion</a>
-</nav>
-<h1>Catalogue</h1>
-<div class="grille">
-<?php foreach ($livres as $l) { ?>
-  <div class="carte">
-    <?php if ($l['couverture']) { ?>
-      <img class="couv" src="assets/uploads/<?= htmlspecialchars($l['couverture']) ?>" alt="Couverture">
-    <?php } else { ?>
-      <div class="couv">Pas d'image</div>
-    <?php } ?>
-    <h3><?= htmlspecialchars($l['titre']) ?></h3>
-    <p><?= htmlspecialchars($l['auteur']) ?></p>
-    <p><?= htmlspecialchars($l['categorie']) ?></p>
-    <?php if ($l['nb_disponibles'] > 0) { ?>
-      <b class="dispo">Disponible</b>
-    <?php } else { ?>
-      <b class="indispo">Indisponible</b>
-    <?php } ?>
-  </div>
-<?php } ?>
+<h1 class="h3 mb-3">Catalogue des livres</h1>
+<div class="row g-2 mb-3">
+    <div class="col-md-6"><input id="q" class="form-control" placeholder="Titre, auteur ou ISBN"></div>
+    <div class="col-md-3"><select id="cat" class="form-select"><option value="0">Toutes les catégories</option>
+    <?php foreach ($cats as $c): ?><option value="<?php echo $c['id']; ?>"><?php echo htmlspecialchars($c['nom']); ?></option><?php endforeach; ?>
+    </select></div>
+    <div class="col-md-3 form-check pt-2"><input type="checkbox" id="dispo" class="form-check-input"> <label for="dispo">Disponibles seulement</label></div>
 </div>
+<div id="liste" class="row g-3"></div>
+<div id="pages" class="mt-3 d-flex gap-2 flex-wrap"></div>
+<script>
+function el(tag, classe, texte) {
+    var e = document.createElement(tag);
+    e.className = classe;
+    if (texte) e.textContent = texte; // textContent protège contre XSS
+    return e;
+}
+var dernier = 0;
+function charger(page) {
+    var numero = ++dernier;
+    var url = 'ajax/livres.php?page=' + page
+        + '&q=' + encodeURIComponent(document.getElementById('q').value)
+        + '&cat=' + document.getElementById('cat').value
+        + '&dispo=' + (document.getElementById('dispo').checked ? 1 : 0);
+    fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+        if (numero !== dernier) return; // ignorer une ancienne réponse
+        var liste = document.getElementById('liste');
+        liste.innerHTML = '';
+        data.livres.forEach(function (l) {
+            var col = el('div', 'col-12 col-sm-6 col-lg-4');
+            var carte = el('div', 'card h-100');
+            var corps = el('div', 'card-body');
+            var lien = el('a', 'h5 d-block', l.titre);
+            lien.href = 'livre.php?id=' + l.id;
+            var ok = l.nb_disponibles > 0;
+            corps.appendChild(lien);
+            corps.appendChild(el('p', 'mb-2', l.auteur + ' — ' + l.categorie));
+            corps.appendChild(el('span', 'badge ' + (ok ? 'bg-success' : 'bg-danger'), ok ? 'Disponible' : 'Indisponible'));
+            carte.appendChild(el('div', 'couverture', '📘'));
+            carte.appendChild(corps);
+            col.appendChild(carte);
+            liste.appendChild(col);
+        });
+        if (!data.livres.length) liste.textContent = 'Aucun livre trouvé.';
+        var pages = document.getElementById('pages');
+        pages.innerHTML = '';
+        for (let i = 1; i <= data.pages; i++) {
+            var b = el('button', 'btn btn-sm ' + (i === page ? 'btn-primary' : 'btn-outline-primary'), String(i));
+            b.onclick = function () { charger(i); };
+            pages.appendChild(b);
+        }
+    });
+}
+['q', 'cat', 'dispo'].forEach(function (id) {
+    document.getElementById(id).addEventListener('input', function () { charger(1); });
+});
+charger(1);
+</script>
+<?php require __DIR__ . '/includes/footer.php'; ?>
